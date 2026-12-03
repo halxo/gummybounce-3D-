@@ -94,9 +94,81 @@
         animTime: 0
       };
 
+      this.portals = { a: null, b: null, next: 'a' };
+      this.survival = { active: false, wave: 0, repelled: 0, waveTimer: 0, thieves: [] };
+      this.selectedHat = (window.GummyApp.progression && window.GummyApp.progression.data.selectedHat) || 'none';
+      this.beatPulse = 0;
+
       this.onScore = null;
       this.onBossUpdate = null;
+      this.onSurvivalUpdate = null;
       this.onToast = null;
+    }
+
+    placePortal(x, y, z) {
+      const slot = this.portals.next;
+      this.portals[slot] = { x, y: Math.max(1.8, y), z, w: this.wCam, radius: 1.65, pulse: 1.0 };
+      this.portals.next = slot === 'a' ? 'b' : 'a';
+      this.spawnParticles(x, Math.max(1.8, y), z, this.wCam, slot === 'a' ? [0.1, 0.9, 1.0] : [1.0, 0.5, 0.1], 18, 1.2);
+      return slot;
+    }
+
+    clearPortals() {
+      this.portals.a = null;
+      this.portals.b = null;
+      this.portals.next = 'a';
+    }
+
+    toggleSurvival() {
+      this.survival.active = !this.survival.active;
+      this.survival.thieves = [];
+      if (this.survival.active) {
+        this.boss.active = false;
+        if (this.onBossUpdate) this.onBossUpdate();
+        this.survival.wave = 1;
+        this.survival.repelled = 0;
+        this.survival.waveTimer = 1.5;
+        while (this.bears.length < 6) this.spawnBear((Math.random() - 0.5) * 6, 5, (Math.random() - 0.5) * 4, this.wCam);
+        this.spawnSurvivalWave(1);
+      }
+      if (this.onSurvivalUpdate) this.onSurvivalUpdate();
+    }
+
+    spawnSurvivalWave(wave) {
+      const count = Math.min(5, 1 + wave);
+      for (let i = 0; i < count; i++) {
+        const variant = wave >= 3 && i % 2 === 0 ? 'ghost' : (wave >= 2 && i % 2 === 1 ? 'red' : 'green');
+        const dir = i % 2 === 0 ? 1 : -1;
+        this.survival.thieves.push({
+          variant,
+          phase: 'approach',
+          x: dir > 0 ? -13.5 - i * 2 : 13.5 + i * 2,
+          z: (Math.random() - 0.5) * 8,
+          w: (Math.random() - 0.5) * 6,
+          yaw: dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
+          fleeDir: -dir,
+          flicker: Math.random() * 10,
+          targetBear: null
+        });
+      }
+      audio.playWaveStart();
+      if (window.GummyApp.progression) window.GummyApp.progression.recordSurvivalWave(wave);
+      if (this.onToast) this.onToast(`👻 4D Wave ${wave}! ${count} phasing thieves incoming!`);
+      if (this.onSurvivalUpdate) this.onSurvivalUpdate();
+    }
+
+    repelSurvivalThief(th) {
+      if (!th || th.phase === 'flee') return false;
+      th.phase = 'flee';
+      th.fleeDir = th.x >= 0 ? 1 : -1;
+      if (th.targetBear) { th.targetBear.isStolen = false; th.targetBear = null; }
+      this.survival.repelled += 1;
+      this.score += th.variant === 'ghost' ? 12 : 6;
+      audio.playRedManRepel();
+      this.spawnParticles(th.x, 2.0, th.z, th.w, [0.2, 0.95, 1.0], 18, 1.3);
+      if (this.onScore) this.onScore(this.score);
+      if (this.onSurvivalUpdate) this.onSurvivalUpdate();
+      return true;
     }
 
     spawnBear(x = 0, y = 7, z = 0, w = null, flavorIdx = -1, scale = 1.0) {
@@ -351,6 +423,102 @@
             }
             if (this.onBossUpdate) this.onBossUpdate();
             break;
+          }
+        }
+      }
+
+      // 4D Wave Survival Thieves
+      this.beatPulse = Math.max(0, this.beatPulse - dt * 3.5);
+      if (this.portals.a) this.portals.a.pulse = Math.max(0, this.portals.a.pulse - dt * 2.5);
+      if (this.portals.b) this.portals.b.pulse = Math.max(0, this.portals.b.pulse - dt * 2.5);
+
+      if (this.survival.active) {
+        const sv = this.survival;
+        for (let i = sv.thieves.length - 1; i >= 0; i--) {
+          const th = sv.thieves[i];
+          th.flicker += dt * 9;
+          const spd = th.phase === 'flee' ? 14 : th.variant === 'ghost' ? 5.2 : th.variant === 'red' ? 6.4 : 4.2;
+          if (th.phase === 'approach') {
+            if (!th.targetBear || !this.bears.includes(th.targetBear)) {
+              th.targetBear = this.bears.find((b) => !b.isStolen) || null;
+            }
+            if (!th.targetBear) {
+              th.phase = 'flee';
+            } else {
+              const dx = th.targetBear.x - th.x;
+              const dz = th.targetBear.z - th.z;
+              const dw = th.targetBear.w - th.w;
+              const d = Math.hypot(dx, dz, dw) || 0.1;
+              if (d < 1.6) {
+                th.targetBear.isStolen = true;
+                th.phase = 'escape';
+                th.fleeDir = th.x >= 0 ? 1 : -1;
+              } else {
+                th.x += (dx / d) * spd * dt;
+                th.z += (dz / d) * spd * dt;
+                th.w += (dw / d) * spd * 0.7 * dt;
+                th.yaw = Math.atan2(dx, dz);
+              }
+            }
+            // Fast bears knock out 4D thieves!
+            for (const b of this.bears) {
+              const spdB = Math.hypot(b.vx, b.vy, b.vz, b.vw);
+              if (spdB > 7.5 && Math.hypot(b.x - th.x, b.z - th.z, b.w - th.w) < 2.2 + b.scale && b.y < 4.5) {
+                this.repelSurvivalThief(th);
+                break;
+              }
+            }
+          } else if (th.phase === 'escape') {
+            th.x += th.fleeDir * (spd * 1.1) * dt;
+            th.yaw = th.fleeDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+            if (th.targetBear) {
+              th.targetBear.x = th.x; th.targetBear.y = 2.0; th.targetBear.z = th.z; th.targetBear.w = th.w;
+            }
+            if (Math.abs(th.x) > 15.5) {
+              if (th.targetBear) {
+                const idx = this.bears.indexOf(th.targetBear);
+                if (idx !== -1) this.bears.splice(idx, 1);
+              }
+              sv.thieves.splice(i, 1);
+            }
+          } else {
+            th.x += th.fleeDir * spd * dt;
+            if (Math.abs(th.x) > 16.5) sv.thieves.splice(i, 1);
+          }
+        }
+        if (this.bears.length === 0) {
+          const wv = sv.wave;
+          sv.active = false;
+          if (this.onToast) this.onToast(`💀 4D Survival Over! Reached Wave ${wv}!`);
+          if (this.onSurvivalUpdate) this.onSurvivalUpdate();
+        } else if (sv.thieves.length === 0) {
+          sv.waveTimer -= dt;
+          if (sv.waveTimer <= 0) {
+            sv.wave += 1;
+            sv.waveTimer = 2.0;
+            this.spawnSurvivalWave(sv.wave);
+          }
+        }
+      }
+
+      // 4D Wormhole Portals (warps bears across X, Y, Z AND W-slices!)
+      if (this.portals.a && this.portals.b) {
+        const pa = this.portals.a, pb = this.portals.b;
+        for (const b of this.bears) {
+          if (b.portalCd > 0) { b.portalCd = Math.max(0, b.portalCd - dt); continue; }
+          const da = Math.hypot(b.x - pa.x, b.y - pa.y, b.z - pa.z, (b.w - pa.w) * 0.8);
+          const db = Math.hypot(b.x - pb.x, b.y - pb.y, b.z - pb.z, (b.w - pb.w) * 0.8);
+          let src = null, dst = null;
+          if (da < pa.radius + b.scale * 0.6) { src = pa; dst = pb; }
+          else if (db < pb.radius + b.scale * 0.6) { src = pb; dst = pa; }
+          if (src && dst) {
+            b.portalCd = 0.8;
+            b.x = dst.x; b.y = dst.y; b.z = dst.z; b.w = dst.w;
+            b.vy = Math.max(6.5, b.vy * 1.15);
+            src.pulse = 1.0; dst.pulse = 1.0;
+            audio.playPortalWhoosh();
+            if (window.GummyApp.progression) window.GummyApp.progression.recordPortalJump();
+            this.spawnParticles(dst.x, dst.y, dst.z, dst.w, [0.15, 0.95, 1.0], 18, 1.3);
           }
         }
       }
@@ -910,7 +1078,20 @@
         this.drawObj(this.bossVAO, [0.92 + f * 0.08, 0.16 + f * 0.8, 0.32 + f * 0.6], [1.0, 0.5, 0.2], alpha, 0, bs.w - w.wCam);
       }
 
-      // 5. 4D Black Holes
+      // 4b. 4D Wave Survival Thieves (Green / Red / Flickering Ghost Thieves)
+      if (w.survival.active) {
+        for (const th of w.survival.thieves) {
+          const tp = project4Dto3D(th.x, 0, th.z, th.w, w.wCam, w.xwAngle, w.zwAngle);
+          const wAlpha = Math.max(0.18, 1.0 - Math.abs(th.w - w.wCam) * 0.16);
+          const ghostAlpha = th.variant === 'ghost' ? (0.35 + 0.25 * Math.sin(th.flicker)) : 1.0;
+          const col = th.variant === 'ghost' ? [0.65, 0.96, 1.0] : th.variant === 'red' ? [0.98, 0.16, 0.22] : [0.14, 0.84, 0.34];
+          const sc = 1.0 * tp[4];
+          mat4TRS(this.model, tp[0], 0, tp[2], 0, th.yaw, 0, sc, sc, sc);
+          this.drawObj(this.bossVAO, col, [1, 1, 1], wAlpha * ghostAlpha, 0, th.w - w.wCam);
+        }
+      }
+
+      // 5. 4D Black Holes & 4D Wormhole Portals
       for (const bh of w.blackHoles) {
         const bp = project4Dto3D(bh.x, bh.y, bh.z, bh.w, w.wCam, w.xwAngle, w.zwAngle);
         const r = (0.9 + Math.sin(timeSec * 14) * 0.12) * bp[4];
@@ -920,8 +1101,22 @@
         this.drawObj(this.ringVAO, [0.2, 0.92, 1.0], [0.9, 0.4, 1.0], 0.9);
       }
 
-      // 6. 4D Gummy Bears
+      const drawPortal4D = (p, c1, c2) => {
+        if (!p) return;
+        const pp = project4Dto3D(p.x, p.y, p.z, p.w, w.wCam, w.xwAngle, w.zwAngle);
+        const wAlpha = Math.max(0.28, 1.0 - Math.abs(p.w - w.wCam) * 0.15);
+        const r = p.radius * pp[4] * (1 + p.pulse * 0.2);
+        mat4TRS(this.model, pp[0], pp[1], pp[2], 0, timeSec * 2.0, 0, r, r, r);
+        this.drawObj(this.hoopVAO, c1, c2, wAlpha, 0, p.w - w.wCam);
+        mat4TRS(this.model, pp[0], pp[1], pp[2], 0, -timeSec * 3.4, 0, r * 0.65, r * 0.65, r * 0.65);
+        this.drawObj(this.ringVAO, c2, [1, 1, 1], wAlpha * 0.85, 0, p.w - w.wCam);
+      };
+      drawPortal4D(w.portals.a, [0.10, 0.88, 1.0], [0.75, 0.98, 1.0]);
+      drawPortal4D(w.portals.b, [1.0, 0.46, 0.08], [1.0, 0.88, 0.35]);
+
+      // 6. 4D Gummy Bears + 4D Bear Hats
       const sorted = [...w.bears].sort((a, b) => Math.abs(b.w - w.wCam) - Math.abs(a.w - w.wCam));
+      const hat = w.selectedHat || 'none';
       for (const b of sorted) {
         const p = project4Dto3D(b.x, b.y, b.z, b.w, w.wCam, w.xwAngle, w.zwAngle);
         const wDelta = b.w - w.wCam;
@@ -929,6 +1124,42 @@
         const sc = b.scale * p[4];
         mat4TRS(this.model, p[0], p[1], p[2], b.rx, b.ry, b.rz, sc, sc, sc);
         this.drawObj(this.bearVAO, b.flavor.rgb, b.flavor.core, wAlpha, b.frozen, wDelta, b.yamBoost, b.ripple);
+
+        if (hat !== 'none') {
+          const hy = p[1] + 1.15 * sc;
+          if (hat === 'crown') {
+            mat4TRS(this.model, p[0], hy, p[2], 0, timeSec, 0, 0.34 * sc, 0.28 * sc, 0.34 * sc);
+            this.drawObj(this.cylVAO, [1.0, 0.80, 0.10], [1, 0.95, 0.5], wAlpha);
+          } else if (hat === 'halo') {
+            mat4TRS(this.model, p[0], hy + 0.25 * sc, p[2], Math.PI * 0.5, timeSec * 2, 0, 0.42 * sc, 0.42 * sc, 0.42 * sc);
+            this.drawObj(this.ringVAO, [1.0, 0.88, 0.2], [1, 1, 1], wAlpha);
+          } else if (hat === 'party' || hat === 'wizard') {
+            const c = hat === 'wizard' ? [0.35, 0.15, 0.92] : [1.0, 0.25, 0.72];
+            mat4TRS(this.model, p[0], hy + 0.18 * sc, p[2], 0, 0, 0, 0.28 * sc, 0.52 * sc, 0.28 * sc);
+            this.drawObj(this.cylVAO, c, [1, 0.9, 0.3], wAlpha);
+          } else if (hat === 'tophat' || hat === 'cowboy' || hat === 'sombrero') {
+            const brim = hat === 'sombrero' ? 0.72 : hat === 'cowboy' ? 0.58 : 0.44;
+            const col = hat === 'sombrero' ? [1.0, 0.72, 0.14] : hat === 'cowboy' ? [0.58, 0.34, 0.14] : [0.15, 0.13, 0.22];
+            mat4TRS(this.model, p[0], hy - 0.04 * sc, p[2], 0, 0, 0, brim * sc, 0.08 * sc, brim * sc);
+            this.drawObj(this.cylVAO, col, [1, 1, 1], wAlpha);
+            mat4TRS(this.model, p[0], hy + 0.18 * sc, p[2], 0, 0, 0, 0.28 * sc, 0.38 * sc, 0.28 * sc);
+            this.drawObj(this.cylVAO, col, [1, 1, 1], wAlpha);
+          } else if (hat === 'propeller') {
+            mat4TRS(this.model, p[0], hy, p[2], 0, 0, 0, 0.35 * sc, 0.22 * sc, 0.35 * sc);
+            this.drawObj(this.sphereVAO, [0.15, 0.58, 1.0], [1, 0.9, 0.2], wAlpha);
+            mat4TRS(this.model, p[0], hy + 0.24 * sc, p[2], 0, timeSec * 14, 0, 0.52 * sc, 0.05 * sc, 0.10 * sc);
+            this.drawObj(this.cylVAO, [1.0, 0.2, 0.25], [1, 1, 1], wAlpha);
+          } else if (hat === 'chef') {
+            mat4TRS(this.model, p[0], hy + 0.18 * sc, p[2], 0, 0, 0, 0.38 * sc, 0.32 * sc, 0.38 * sc);
+            this.drawObj(this.sphereVAO, [1, 1, 1], [0.95, 0.95, 1], wAlpha);
+          } else if (hat === 'viking' || hat === 'horns') {
+            const hc = hat === 'horns' ? [0.95, 0.1, 0.2] : [0.95, 0.92, 0.82];
+            mat4TRS(this.model, p[0] - 0.26 * sc, hy + 0.14 * sc, p[2], 0, 0, 0.38, 0.09 * sc, 0.34 * sc, 0.09 * sc);
+            this.drawObj(this.cylVAO, hc, [1, 1, 1], wAlpha);
+            mat4TRS(this.model, p[0] + 0.26 * sc, hy + 0.14 * sc, p[2], 0, 0, -0.38, 0.09 * sc, 0.34 * sc, 0.09 * sc);
+            this.drawObj(this.cylVAO, hc, [1, 1, 1], wAlpha);
+          }
+        }
       }
 
       // 7. Interactive 4D Tool Visuals (Grab tether, Slingshot bands + arc, Active Field Rings!)
@@ -1041,7 +1272,25 @@
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
   }
 
-  world.onScore = (s) => { if (scoreEl) scoreEl.textContent = String(s); };
+  const progression = window.GummyApp.progression;
+  const HATS = window.GummyApp.HATS || [{ id: 'none', name: 'No Hat' }];
+  const bestEl = document.getElementById('best-4d');
+  const survHud = document.getElementById('surv-4d-hud');
+  const survWaveEl = document.getElementById('surv-4d-wave');
+  const survRepEl = document.getElementById('surv-4d-repelled');
+  const btnSurv = document.getElementById('btn-survival-4d');
+  const btnDj = document.getElementById('btn-dj-4d');
+  const btnHat = document.getElementById('btn-hat-4d');
+
+  if (bestEl && progression) bestEl.textContent = String(progression.data.bestHoopScore || 0);
+
+  world.onScore = (s) => {
+    if (scoreEl) scoreEl.textContent = String(s);
+    if (progression) {
+      progression.recordHoopScore(s, 1);
+      if (bestEl) bestEl.textContent = String(progression.data.bestHoopScore || 0);
+    }
+  };
   world.onToast = showToast;
   world.onBossUpdate = () => {
     if (!bossHud) return;
@@ -1050,7 +1299,16 @@
       bossFill.style.width = `${(world.boss.hp / world.boss.maxHp) * 100}%`;
       bossHp.textContent = `${world.boss.hp} / ${world.boss.maxHp}`;
       bossW.textContent = world.boss.w.toFixed(1);
+    } else if (world.boss.hp <= 0 && progression) {
+      progression.recordBossDefeat();
     }
+    if (typeof updateRadar === 'function') updateRadar();
+  };
+  world.onSurvivalUpdate = () => {
+    if (survHud) survHud.hidden = !world.survival.active;
+    if (btnSurv) btnSurv.setAttribute('aria-pressed', String(world.survival.active));
+    if (survWaveEl) survWaveEl.textContent = String(world.survival.wave);
+    if (survRepEl) survRepEl.textContent = String(world.survival.repelled);
     if (typeof updateRadar === 'function') updateRadar();
   };
 
@@ -1065,6 +1323,9 @@
     currentMode = mode;
     document.querySelectorAll('.tool-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
     if (hintEl && HINTS_4D[mode]) hintEl.innerHTML = HINTS_4D[mode];
+    else if (hintEl && mode === 'portal') {
+      hintEl.innerHTML = '<strong>P · 4D Wormhole Portals:</strong> Click to place Cyan &amp; Orange portals across different W-slices! (<kbd>Alt</kbd>+click to clear)';
+    }
   }
 
   document.querySelectorAll('.tool-btn').forEach((b) => b.addEventListener('click', () => {
@@ -1077,6 +1338,11 @@
     setMode(b.dataset.mode);
     audio.playBoop(1.1);
   }));
+
+  const btnWMinus = document.getElementById('btn-w-minus');
+  const btnWPlus = document.getElementById('btn-w-plus');
+  if (btnWMinus) btnWMinus.addEventListener('click', () => setWSlice(world.wCam - 0.5));
+  if (btnWPlus) btnWPlus.addEventListener('click', () => setWSlice(world.wCam + 0.5));
 
   if (sliderW) sliderW.addEventListener('input', () => setWSlice(Number(sliderW.value) / 10));
   if (sliderXW) sliderXW.addEventListener('input', () => {
@@ -1102,11 +1368,46 @@
     world.toggleBoss();
     audio.playWaveStart();
   });
+  if (btnSurv) btnSurv.addEventListener('click', () => world.toggleSurvival());
+
+  let djOn = false;
+  function toggleDj4D() {
+    djOn = !djOn;
+    if (btnDj) btnDj.setAttribute('aria-pressed', String(djOn));
+    if (djOn) {
+      if (progression) progression.unlock('dj_rave');
+      audio.startDjMusic(() => {
+        world.beatPulse = 1.0;
+        for (const b of world.bears) {
+          if (!b.yamPinned && b.y < 2.2) b.vy += 4.5;
+        }
+      });
+      showToast('🎵 4D DJ Rave 128-BPM ON!');
+    } else {
+      audio.stopDjMusic();
+      showToast('🎵 4D DJ Rave OFF');
+    }
+  }
+  if (btnDj) btnDj.addEventListener('click', toggleDj4D);
+
+  if (btnHat) {
+    btnHat.addEventListener('click', () => {
+      const unlockedHats = progression ? HATS.filter((h) => progression.isHatUnlocked(h.id)) : HATS;
+      const curIdx = Math.max(0, unlockedHats.findIndex((h) => h.id === world.selectedHat));
+      const next = unlockedHats[(curIdx + 1) % unlockedHats.length];
+      world.selectedHat = next.id;
+      if (progression) progression.setHat(next.id);
+      audio.playBoop(1.2);
+      showToast(`🎩 4D Hat: ${next.icon || ''} ${next.name}`);
+    });
+  }
+
   document.getElementById('btn-chaos-4d').addEventListener('click', () => {
     world.blackHoles.push({ x: 0, y: 4.5, z: 0, w: world.wCam, life: 4.0 });
     for (let i = 0; i < 4; i++) world.spawnBear((Math.random() - 0.5) * 8, 10, (Math.random() - 0.5) * 6, world.wCam);
     world.yamQuake();
     audio.playBlackHole();
+    if (progression) progression.recordChaos();
     showToast('🎲 4D HYPER-CHAOS!');
   });
   document.getElementById('btn-reset-cam-4d').addEventListener('click', () => {
@@ -1115,19 +1416,52 @@
     audio.playBoop(1.0);
   });
 
-  // Pointer Controls (True 3D Raycasting + 4D Tools)
+  // Pointer Controls (True 3D Raycasting + 4D Tools + 4D Thieves + 4D Portals)
   let dragging = false, orbiting = false, px = 0, py = 0, blasterOn = false, lastShot = 0;
   let grabRef = [0, 2, 0], flingVel = [0, 0, 0], lastMove = 0, aimPt = [0, 1, 0];
+
+  function raycast4DThief(orig, dir) {
+    if (!world.survival.active) return null;
+    let best = null, bestT = Infinity;
+    for (const th of world.survival.thieves) {
+      if (th.phase === 'flee') continue;
+      const p = project4Dto3D(th.x, 1.8, th.z, th.w, world.wCam, world.xwAngle, world.zwAngle);
+      const ocx = p[0] - orig[0], ocy = p[1] - orig[1], ocz = p[2] - orig[2];
+      const t = ocx * dir[0] + ocy * dir[1] + ocz * dir[2];
+      if (t < 0) continue;
+      const pxp = orig[0] + dir[0] * t, pyp = orig[1] + dir[1] * t, pzp = orig[2] + dir[2] * t;
+      if (Math.hypot(pxp - p[0], pyp - p[1], pzp - p[2]) < 2.2 * p[4] && t < bestT) {
+        bestT = t; best = th;
+      }
+    }
+    return best;
+  }
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true; px = e.clientX; py = e.clientY; lastMove = performance.now();
     flingVel = [0, 0, 0];
     canvas.setPointerCapture(e.pointerId);
+
+    if (currentMode === 'portal' && e.altKey && e.button === 0) {
+      world.clearPortals();
+      updateRadar();
+      audio.playBoop(0.75);
+      showToast('🌀 Cleared 4D Wormhole Portals');
+      return;
+    }
     if (e.button === 1 || e.button === 2 || e.altKey) { orbiting = true; return; }
     orbiting = false;
 
     const { orig, dir } = renderer.screenToRay(e.clientX, e.clientY);
+
+    // Click any 4D Survival Thief to repel immediately!
+    const hitThief = raycast4DThief(orig, dir);
+    if (hitThief) {
+      world.repelSurvivalThief(hitThief);
+      return;
+    }
+
     const hit = renderer.raycast4DBears(orig, dir);
     const arenaPt = renderer.raycastArena(orig, dir);
     aimPt = hit ? hit.point : arenaPt;
@@ -1158,6 +1492,11 @@
     } else if (currentMode === 'blackhole') {
       world.blackHoles.push({ x: aimPt[0], y: Math.max(2.5, aimPt[1] + 2.0), z: aimPt[2], w: world.wCam, life: 4.5 });
       audio.playBlackHole();
+    } else if (currentMode === 'portal') {
+      const slot = world.placePortal(aimPt[0], Math.max(2.4, aimPt[1] + 2.2), aimPt[2]);
+      updateRadar();
+      audio.playPortalWhoosh();
+      showToast(`🌀 Placed ${slot === 'a' ? 'Cyan' : 'Orange'} 4D Portal at W=${world.wCam.toFixed(1)}!`);
     } else if (currentMode === 'vortex' || currentMode === 'puff' || currentMode === 'cryo' || currentMode === 'yams') {
       world.activeField = { type: currentMode, x: aimPt[0], y: 0, z: aimPt[2], shrink: e.shiftKey };
       audio.playBeamPulse(currentMode === 'yams' ? 'puff' : currentMode);
@@ -1228,7 +1567,7 @@
     renderer.cam.distance = Math.max(9, Math.min(32, renderer.cam.distance + e.deltaY * 0.012));
   }, { passive: false });
 
-  const KEYS = { '1': 'grab', '2': 'slingshot', '3': 'wave', '4': 'vortex', '5': 'blaster', '6': 'puff', '7': 'cryo', '8': 'yams', '9': 'blackhole' };
+  const KEYS = { '1': 'grab', '2': 'slingshot', '3': 'wave', '4': 'vortex', '5': 'blaster', '6': 'puff', '7': 'cryo', '8': 'yams', '9': 'blackhole', 'p': 'portal', 'P': 'portal' };
   window.addEventListener('keydown', (e) => {
     if (KEYS[e.key]) { setMode(KEYS[e.key]); audio.playBoop(1.05); }
     else if (e.key === '0') { world.wPhaseZap(); audio.playPortalWhoosh(); showToast('⚡ W-Zap!'); }
@@ -1237,6 +1576,8 @@
     else if (e.key === 'y' || e.key === 'Y') { world.yamQuake(); audio.playYamBoing(); }
     else if (e.key === 'n' || e.key === 'N') world.spawnBear((Math.random() - 0.5) * 8, 9, (Math.random() - 0.5) * 6, world.wCam);
     else if (e.key === 'b' || e.key === 'B') world.toggleBoss();
+    else if (e.key === 'v' || e.key === 'V') world.toggleSurvival();
+    else if (e.key === 'd' || e.key === 'D') toggleDj4D();
     else if (e.key === 'r' || e.key === 'R') { renderer.cam.yaw = 0; renderer.cam.pitch = 0.34; renderer.cam.distance = 20.5; setWSlice(0); }
   });
 
@@ -1247,17 +1588,18 @@
     if (!wRadar || !wRadarCam) return;
     wRadarCam.style.left = `${((world.wCam + 5) / 10) * 100}%`;
     wRadar.querySelectorAll('.w-radar-dot').forEach((d) => d.remove());
-    for (const b of world.bears) {
+    const addDot = (wVal, cls = '') => {
       const dot = document.createElement('div');
-      dot.className = 'w-radar-dot';
-      dot.style.left = `${((b.w + 5) / 10) * 100}%`;
+      dot.className = `w-radar-dot${cls ? ' ' + cls : ''}`;
+      dot.style.left = `${((Math.max(-5, Math.min(5, wVal)) + 5) / 10) * 100}%`;
       wRadar.append(dot);
-    }
-    if (world.boss.active) {
-      const bd = document.createElement('div');
-      bd.className = 'w-radar-dot boss';
-      bd.style.left = `${((world.boss.w + 5) / 10) * 100}%`;
-      wRadar.append(bd);
+    };
+    for (const b of world.bears) addDot(b.w);
+    if (world.portals.a) addDot(world.portals.a.w, 'portal');
+    if (world.portals.b) addDot(world.portals.b.w, 'portal');
+    if (world.boss.active) addDot(world.boss.w, 'boss');
+    if (world.survival.active) {
+      for (const th of world.survival.thieves) addDot(th.w, 'boss');
     }
   }
 
