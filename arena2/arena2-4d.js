@@ -95,14 +95,135 @@
       };
 
       this.portals = { a: null, b: null, next: 'a' };
+      this.bumpers = [];
+      this.lootGummies = [];
+      this.gravityMode = 'normal'; // 'normal' | 'zerog' | 'antig'
       this.survival = { active: false, wave: 0, repelled: 0, waveTimer: 0, thieves: [] };
-      this.selectedHat = (window.GummyApp.progression && window.GummyApp.progression.data.selectedHat) || 'none';
+      this.pvp = {
+        active: false,
+        p1Score: 0,
+        p2Score: 0,
+        p1: { x: -5.5, y: 1.5, z: 0, w: 0 },
+        p2: { x: 5.5, y: 1.5, z: 0, w: 0 }
+      };
+      this.keys = {};
+      this.paused = false;
+
+      const prog = window.GummyApp && window.GummyApp.progression;
+      this.selectedHat = (prog && prog.data.selectedHat) || 'none';
+      this.selectedSkin = (prog && prog.data.selectedSkin) || 'default';
+      this.arenaTheme = (prog && prog.data.selectedArenaTheme) || 'quantum';
       this.beatPulse = 0;
 
       this.onScore = null;
       this.onBossUpdate = null;
       this.onSurvivalUpdate = null;
+      this.onPvpUpdate = null;
+      this.onCoinsUpdate = null;
       this.onToast = null;
+    }
+
+    cycleGravityMode() {
+      const order = ['normal', 'zerog', 'antig'];
+      const next = order[(order.indexOf(this.gravityMode) + 1) % order.length];
+      this.gravityMode = next;
+      this.gravity = next === 'normal' ? -21.0 : next === 'zerog' ? 0.0 : 14.0;
+      if (next !== 'normal') {
+        for (const b of this.bears) {
+          b.vy += next === 'zerog' ? 4.5 : 8.5;
+        }
+        if (window.GummyApp.progression) window.GummyApp.progression.unlock('zero_g_4d');
+      }
+      return next;
+    }
+
+    placeBumper(x, y, z) {
+      const b = { x, y: Math.max(1.4, y), z, w: this.wCam, radius: 1.35, pulse: 1.0 };
+      this.bumpers.push(b);
+      if (this.bumpers.length > 16) this.bumpers.shift();
+      this.spawnParticles(b.x, b.y, b.z, b.w, [1.0, 0.25, 0.85], 14, 1.1);
+      return b;
+    }
+
+    clearBumpers() {
+      this.bumpers = [];
+    }
+
+    togglePvp() {
+      this.pvp.active = !this.pvp.active;
+      this.pvp.p1Score = 0;
+      this.pvp.p2Score = 0;
+      this.pvp.p1 = { x: -5.5, y: 1.5, z: 0, w: this.wCam };
+      this.pvp.p2 = { x: 5.5, y: 1.5, z: 0, w: this.wCam };
+      if (this.pvp.active) {
+        this.survival.active = false;
+        this.boss.active = false;
+        if (this.onSurvivalUpdate) this.onSurvivalUpdate();
+        if (this.onBossUpdate) this.onBossUpdate();
+        while (this.bears.length < 5) this.spawnBear((Math.random() - 0.5) * 4, 5, (Math.random() - 0.5) * 4, this.wCam);
+      }
+      if (this.onPvpUpdate) this.onPvpUpdate();
+    }
+
+    exportLevel() {
+      return {
+        v: 1,
+        gravityMode: this.gravityMode,
+        arenaTheme: this.arenaTheme,
+        portals: { a: this.portals.a, b: this.portals.b },
+        bumpers: this.bumpers.map((bm) => ({ x: +bm.x.toFixed(2), y: +bm.y.toFixed(2), z: +bm.z.toFixed(2), w: +bm.w.toFixed(2) }))
+      };
+    }
+
+    importLevel(data) {
+      if (!data || typeof data !== 'object') return false;
+      this.clearPortals();
+      this.clearBumpers();
+      if (data.portals && data.portals.a) this.portals.a = { ...data.portals.a, radius: 1.65, pulse: 0.8 };
+      if (data.portals && data.portals.b) this.portals.b = { ...data.portals.b, radius: 1.65, pulse: 0.8 };
+      if (Array.isArray(data.bumpers)) {
+        for (const bm of data.bumpers.slice(0, 16)) {
+          this.bumpers.push({ x: bm.x || 0, y: Math.max(1.4, bm.y || 2), z: bm.z || 0, w: bm.w || 0, radius: 1.35, pulse: 0.6 });
+        }
+      }
+      if (data.gravityMode && ['normal', 'zerog', 'antig'].includes(data.gravityMode)) {
+        this.gravityMode = data.gravityMode;
+        this.gravity = data.gravityMode === 'normal' ? -21.0 : data.gravityMode === 'zerog' ? 0.0 : 14.0;
+      }
+      if (data.arenaTheme) this.arenaTheme = data.arenaTheme;
+      return true;
+    }
+
+    loadPreset(name) {
+      if (name === 'pinball') {
+        this.importLevel({
+          gravityMode: 'normal',
+          bumpers: [
+            { x: -4.2, y: 2.2, z: -2.0, w: 0 },
+            { x: 4.2, y: 2.2, z: -2.0, w: 0 },
+            { x: 0, y: 3.4, z: 0.5, w: 0 },
+            { x: -2.5, y: 2.5, z: 3.0, w: 1.5 },
+            { x: 2.5, y: 2.5, z: 3.0, w: -1.5 }
+          ]
+        });
+      } else if (name === 'gauntlet') {
+        this.importLevel({
+          gravityMode: 'normal',
+          portals: {
+            a: { x: -6.0, y: 2.6, z: 0, w: -2.0 },
+            b: { x: 6.0, y: 5.5, z: -2.5, w: 2.0 }
+          },
+          bumpers: [{ x: 0, y: 3.0, z: 0, w: 0 }]
+        });
+      } else if (name === 'zerog') {
+        this.importLevel({
+          gravityMode: 'zerog',
+          bumpers: [
+            { x: -4, y: 4.5, z: 0, w: 0 },
+            { x: 4, y: 4.5, z: 0, w: 0 }
+          ]
+        });
+      }
     }
 
     placePortal(x, y, z) {
@@ -166,6 +287,11 @@
       this.score += th.variant === 'ghost' ? 12 : 6;
       audio.playRedManRepel();
       this.spawnParticles(th.x, 2.0, th.z, th.w, [0.2, 0.95, 1.0], 18, 1.3);
+      if (window.GummyApp.progression) {
+        window.GummyApp.progression.advanceDaily('d_thieves', 1);
+        window.GummyApp.progression.addCoins(3);
+        if (this.onCoinsUpdate) this.onCoinsUpdate();
+      }
       if (this.onScore) this.onScore(this.score);
       if (this.onSurvivalUpdate) this.onSurvivalUpdate();
       return true;
@@ -280,6 +406,7 @@
 
     step(rawDt) {
       const dt = Math.min(Math.max(rawDt, 0.001), 1 / 30);
+      if (this.paused) return;
       if (this.autoRotate4D) {
         this.xwAngle += dt * 0.28;
         this.zwAngle += dt * 0.19;
@@ -387,21 +514,31 @@
         const bs = this.boss;
         bs.animTime += dt;
         bs.hitFlash = Math.max(0, bs.hitFlash - dt * 4);
+        const phase2 = bs.hp <= bs.maxHp * 0.5;
         bs.phaseTimer -= dt;
         if (bs.phaseTimer <= 0) {
-          bs.phaseTimer = 4.2;
+          bs.phaseTimer = phase2 ? 2.6 : 4.2;
           bs.w = (Math.random() - 0.5) * 7.0;
-          this.shockwaves.push({ x: bs.x, y: 0.3, z: bs.z, w: bs.w, r: 0.6, maxR: 7.5, alpha: 0.95 });
-          if (this.onToast) this.onToast(`👹 4D Boss phase-shifted to W = ${bs.w.toFixed(1)}!`);
+          this.shockwaves.push({ x: bs.x, y: 0.3, z: bs.z, w: bs.w, r: 0.6, maxR: phase2 ? 10.5 : 7.5, alpha: 0.95 });
+          if (phase2) {
+            for (const b of this.bears) {
+              const d = Math.hypot(b.x - bs.x, b.z - bs.z, b.w - bs.w);
+              if (d < 6.5) {
+                b.vy += 8.0; b.vw += (Math.random() - 0.5) * 5.0;
+              }
+            }
+          }
+          if (this.onToast) this.onToast(phase2 ? `🔥 Boss Phase 2! Hyper-Shockwave at W=${bs.w.toFixed(1)}!` : `👹 4D Boss phase-shifted to W = ${bs.w.toFixed(1)}!`);
         }
         const dtx = bs.targetX - bs.x, dtz = bs.targetZ - bs.z;
         const td = Math.hypot(dtx, dtz);
+        const moveSpd = phase2 ? 5.0 : 3.4;
         if (td < 1.2) {
           bs.targetX = (Math.random() - 0.5) * 12;
           bs.targetZ = (Math.random() - 0.5) * 9;
         } else {
-          bs.x += (dtx / td) * 3.4 * dt;
-          bs.z += (dtz / td) * 3.4 * dt;
+          bs.x += (dtx / td) * moveSpd * dt;
+          bs.z += (dtz / td) * moveSpd * dt;
           bs.yaw = Math.atan2(dtx, dtz);
         }
         for (const b of this.bears) {
@@ -418,8 +555,21 @@
               bs.active = false;
               this.score += 75;
               audio.playBossDefeat();
+              for (let k = 0; k < 3; k++) {
+                this.lootGummies.push({
+                  x: bs.x + (k - 1) * 1.8,
+                  y: 2.2 + k * 0.4,
+                  z: bs.z + (Math.random() - 0.5) * 1.6,
+                  w: bs.w,
+                  life: 14.0
+                });
+              }
+              if (window.GummyApp.progression) {
+                window.GummyApp.progression.addCoins(25);
+                if (this.onCoinsUpdate) this.onCoinsUpdate();
+              }
               if (this.onScore) this.onScore(this.score);
-              if (this.onToast) this.onToast('👑 4D OBTUSE TITAN DEFEATED! +75 pts!');
+              if (this.onToast) this.onToast('👑 4D TITAN DEFEATED! +75 pts & +25 🪙 + Golden Loot!');
             }
             if (this.onBossUpdate) this.onBossUpdate();
             break;
@@ -517,8 +667,135 @@
             b.vy = Math.max(6.5, b.vy * 1.15);
             src.pulse = 1.0; dst.pulse = 1.0;
             audio.playPortalWhoosh();
-            if (window.GummyApp.progression) window.GummyApp.progression.recordPortalJump();
+            if (window.GummyApp.progression) {
+              window.GummyApp.progression.recordPortalJump();
+              window.GummyApp.progression.advanceDaily('d_portals', 1);
+              window.GummyApp.progression.addCoins(2);
+              if (this.onCoinsUpdate) this.onCoinsUpdate();
+            }
             this.spawnParticles(dst.x, dst.y, dst.z, dst.w, [0.15, 0.95, 1.0], 18, 1.3);
+          }
+        }
+      }
+
+      // 4D Pinball Bumpers
+      for (const bm of this.bumpers) {
+        bm.pulse = Math.max(0, bm.pulse - dt * 3.0);
+        for (const b of this.bears) {
+          if (b.bumperCd > 0) { b.bumperCd = Math.max(0, b.bumperCd - dt); continue; }
+          const d4 = Math.hypot(b.x - bm.x, b.y - bm.y, b.z - bm.z, (b.w - bm.w) * 0.75);
+          if (d4 < bm.radius + b.scale * 0.65) {
+            b.bumperCd = 0.25;
+            bm.pulse = 1.0;
+            const dx = b.x - bm.x || (Math.random() - 0.5);
+            const dz = b.z - bm.z || (Math.random() - 0.5);
+            const hd = Math.hypot(dx, dz) || 1;
+            b.vx = (dx / hd) * 16.5;
+            b.vz = (dz / hd) * 16.5;
+            b.vy = Math.max(8.5, b.vy + 7.0);
+            b.vw += (Math.random() - 0.5) * 4.0;
+            b.jiggle = 1.0;
+            b.ripple = 1.0;
+            this.score += 5;
+            audio.playTrampoline();
+            this.spawnParticles(bm.x, bm.y, bm.z, bm.w, [1.0, 0.35, 0.9], 16, 1.2);
+            if (window.GummyApp.progression) {
+              window.GummyApp.progression.recordBumperHit();
+              window.GummyApp.progression.unlock('bumper_4d');
+              window.GummyApp.progression.advanceDaily('d_bumpers', 1);
+              window.GummyApp.progression.addCoins(2);
+              if (this.onCoinsUpdate) this.onCoinsUpdate();
+            }
+            if (this.onScore) this.onScore(this.score);
+          }
+        }
+      }
+
+      // Golden Hyper-Gummy Loot Drops
+      for (let i = this.lootGummies.length - 1; i >= 0; i--) {
+        const lg = this.lootGummies[i];
+        lg.life -= dt;
+        let collected = false;
+        for (const b of this.bears) {
+          if (Math.hypot(b.x - lg.x, b.y - lg.y, b.z - lg.z, (b.w - lg.w) * 0.7) < 2.2) {
+            collected = true;
+            break;
+          }
+        }
+        if (collected) {
+          this.score += 30;
+          audio.playScore(3);
+          this.spawnParticles(lg.x, lg.y, lg.z, lg.w, [1.0, 0.88, 0.2], 22, 1.4);
+          if (window.GummyApp.progression) {
+            window.GummyApp.progression.addCoins(10);
+            if (this.onCoinsUpdate) this.onCoinsUpdate();
+          }
+          if (this.onScore) this.onScore(this.score);
+          if (this.onToast) this.onToast('✨ Golden Hyper-Gummy! +30 pts & +10 🪙!');
+          this.lootGummies.splice(i, 1);
+        } else if (lg.life <= 0) {
+          this.lootGummies.splice(i, 1);
+        }
+      }
+
+      // 2P Local 4D Versus Mode (P1: WASD+Space, P2: Arrows+Enter)
+      if (this.pvp.active) {
+        const p1 = this.pvp.p1, p2 = this.pvp.p2, k = this.keys;
+        const pSpd = 12.0;
+        if (k.KeyW) p1.z -= pSpd * dt;
+        if (k.KeyS) p1.z += pSpd * dt;
+        if (k.KeyA) p1.x -= pSpd * dt;
+        if (k.KeyD) p1.x += pSpd * dt;
+        if (k.ArrowUp) p2.z -= pSpd * dt;
+        if (k.ArrowDown) p2.z += pSpd * dt;
+        if (k.ArrowLeft) p2.x -= pSpd * dt;
+        if (k.ArrowRight) p2.x += pSpd * dt;
+        p1.x = Math.max(-9.5, Math.min(9.5, p1.x)); p1.z = Math.max(-7.0, Math.min(7.0, p1.z));
+        p2.x = Math.max(-9.5, Math.min(9.5, p2.x)); p2.z = Math.max(-7.0, Math.min(7.0, p2.z));
+        p1.w = this.wCam; p2.w = this.wCam;
+
+        for (const [striker, boost] of [[p1, k.Space ? 1.65 : 1.0], [p2, k.Enter ? 1.65 : 1.0]]) {
+          for (const b of this.bears) {
+            const dx = b.x - striker.x, dz = b.z - striker.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 1.8 + b.scale * 0.6 && b.y < 4.5) {
+              const nd = d || 0.1;
+              b.vx = (dx / nd) * 16.5 * boost;
+              b.vz = (dz / nd) * 16.5 * boost;
+              b.vy = Math.max(b.vy, 6.0);
+              b.w = this.wCam;
+              b.jiggle = 1.0;
+              audio.playBoop(1.1);
+            }
+          }
+        }
+
+        for (const b of this.bears) {
+          if (b.pvpCd > 0) { b.pvpCd = Math.max(0, b.pvpCd - dt); continue; }
+          if (Math.abs(b.z) < 3.5 && b.x > 9.1) {
+            this.pvp.p1Score += 1;
+            b.pvpCd = 1.0; b.x = 0; b.z = 0; b.vy = 8; b.vx = 0; b.vz = 0;
+            audio.playScore(2);
+            this.spawnParticles(9.5, 2.0, 0, this.wCam, [0.15, 0.92, 1.0], 22, 1.4);
+            if (window.GummyApp.progression) {
+              window.GummyApp.progression.unlock('pvp_4d');
+              window.GummyApp.progression.addCoins(5);
+              if (this.onCoinsUpdate) this.onCoinsUpdate();
+            }
+            if (this.onPvpUpdate) this.onPvpUpdate();
+            if (this.onToast) this.onToast('⚔️ P1 (Cyan) SCORED A 4D GOAL! +5 🪙');
+          } else if (Math.abs(b.z) < 3.5 && b.x < -9.1) {
+            this.pvp.p2Score += 1;
+            b.pvpCd = 1.0; b.x = 0; b.z = 0; b.vy = 8; b.vx = 0; b.vz = 0;
+            audio.playScore(2);
+            this.spawnParticles(-9.5, 2.0, 0, this.wCam, [1.0, 0.52, 0.12], 22, 1.4);
+            if (window.GummyApp.progression) {
+              window.GummyApp.progression.unlock('pvp_4d');
+              window.GummyApp.progression.addCoins(5);
+              if (this.onCoinsUpdate) this.onCoinsUpdate();
+            }
+            if (this.onPvpUpdate) this.onPvpUpdate();
+            if (this.onToast) this.onToast('⚔️ P2 (Orange) SCORED A 4D GOAL! +5 🪙');
           }
         }
       }
@@ -1006,8 +1283,16 @@
       const w = this.world;
       this.updateMatrices();
 
+      const theme = w.arenaTheme || 'quantum';
+      const themeCols = {
+        quantum: { bg: [0.025, 0.012, 0.075], pad: [0.06, 0.03, 0.16], gx: [0.12, 0.72, 0.96], gz: [0.68, 0.28, 0.98] },
+        candy: { bg: [0.11, 0.02, 0.09], pad: [0.22, 0.06, 0.18], gx: [1.0, 0.45, 0.82], gz: [0.35, 0.95, 0.88] },
+        cyber: { bg: [0.04, 0.01, 0.12], pad: [0.09, 0.02, 0.24], gx: [0.95, 0.22, 0.88], gz: [0.15, 0.92, 1.0] },
+        void: { bg: [0.008, 0.008, 0.02], pad: [0.02, 0.02, 0.05], gx: [0.38, 0.42, 0.58], gz: [0.22, 0.26, 0.42] }
+      }[theme] || { bg: [0.025, 0.012, 0.075], pad: [0.06, 0.03, 0.16], gx: [0.12, 0.72, 0.96], gz: [0.68, 0.28, 0.98] };
+
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-      gl.clearColor(0.025, 0.012, 0.075, 1.0);
+      gl.clearColor(themeCols.bg[0], themeCols.bg[1], themeCols.bg[2], 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
@@ -1020,15 +1305,15 @@
 
       // 1. Quantum Floor Pad + Glowing Grid Lines
       mat4TRS(this.model, 0, -0.05, 0, 0, 0, 0, 22, 0.1, 17);
-      this.drawObj(this.cylVAO, [0.06, 0.03, 0.16], [0.16, 0.08, 0.34], 0.94);
+      this.drawObj(this.cylVAO, themeCols.pad, [0.16, 0.08, 0.34], 0.94);
 
       for (let gx = -10; gx <= 10; gx += 5) {
         mat4Align(this.model, gx, 0.02, -8, gx, 0.02, 8, 0.028);
-        this.drawObj(this.cylVAO, [0.12, 0.72, 0.96], [0.5, 0.9, 1.0], 0.28);
+        this.drawObj(this.cylVAO, themeCols.gx, [0.5, 0.9, 1.0], 0.30);
       }
       for (let gz = -8; gz <= 8; gz += 4) {
         mat4Align(this.model, -10.5, 0.02, gz, 10.5, 0.02, gz, 0.028);
-        this.drawObj(this.cylVAO, [0.68, 0.28, 0.98], [0.9, 0.6, 1.0], 0.28);
+        this.drawObj(this.cylVAO, themeCols.gz, [0.9, 0.6, 1.0], 0.30);
       }
 
       // 1b. 4D Starfield Background
@@ -1114,16 +1399,65 @@
       drawPortal4D(w.portals.a, [0.10, 0.88, 1.0], [0.75, 0.98, 1.0]);
       drawPortal4D(w.portals.b, [1.0, 0.46, 0.08], [1.0, 0.88, 0.35]);
 
-      // 6. 4D Gummy Bears + 4D Bear Hats
+      // 5b. 4D Pinball Bumpers
+      for (const bm of w.bumpers) {
+        const bp = project4Dto3D(bm.x, bm.y, bm.z, bm.w, w.wCam, w.xwAngle, w.zwAngle);
+        const wAlpha = Math.max(0.28, 1.0 - Math.abs(bm.w - w.wCam) * 0.15);
+        const r = bm.radius * bp[4] * (1 + bm.pulse * 0.32);
+        mat4TRS(this.model, bp[0], bp[1], bp[2], Math.PI * 0.5, timeSec * 2.5, 0, r, r, r);
+        this.drawObj(this.ringVAO, [1.0, 0.25, 0.85], [1.0, 0.9, 0.3], wAlpha, 0, bm.w - w.wCam);
+        mat4TRS(this.model, bp[0], bp[1] * 0.5, bp[2], 0, 0, 0, 0.48 * r, bp[1], 0.48 * r);
+        this.drawObj(this.cylVAO, [0.95, 0.72, 0.15], [1, 1, 1], wAlpha * 0.85, 0, bm.w - w.wCam);
+      }
+
+      // 5c. Golden Hyper-Gummy Loot Drops
+      for (const lg of w.lootGummies) {
+        const lp = project4Dto3D(lg.x, lg.y + Math.sin(timeSec * 4) * 0.25, lg.z, lg.w, w.wCam, w.xwAngle, w.zwAngle);
+        const wAlpha = Math.max(0.3, 1.0 - Math.abs(lg.w - w.wCam) * 0.14);
+        const s = 0.72 * lp[4];
+        mat4TRS(this.model, lp[0], lp[1], lp[2], 0, timeSec * 3.0, 0, s, s, s);
+        this.drawObj(this.bearVAO, [1.0, 0.85, 0.15], [1.0, 1.0, 0.75], wAlpha, 0, lg.w - w.wCam, 1.5, 0);
+      }
+
+      // 5d. 2P Local 4D Versus Goal Gates & Strikers
+      if (w.pvp.active) {
+        mat4TRS(this.model, -9.5, 2.2, 0, 0, Math.PI * 0.5, 0, 2.8, 2.2, 1.0);
+        this.drawObj(this.hoopVAO, [0.1, 0.9, 1.0], [1, 1, 1], 0.85);
+        mat4TRS(this.model, 9.5, 2.2, 0, 0, Math.PI * 0.5, 0, 2.8, 2.2, 1.0);
+        this.drawObj(this.hoopVAO, [1.0, 0.48, 0.1], [1, 1, 1], 0.85);
+        for (const [st, c1] of [[w.pvp.p1, [0.15, 0.95, 1.0]], [w.pvp.p2, [1.0, 0.52, 0.12]]]) {
+          const sp = project4Dto3D(st.x, st.y, st.z, st.w, w.wCam, w.xwAngle, w.zwAngle);
+          mat4TRS(this.model, sp[0], 0.45, sp[2], 0, timeSec * 2, 0, 1.65 * sp[4], 0.55 * sp[4], 1.65 * sp[4]);
+          this.drawObj(this.cylVAO, c1, [1, 1, 1], 0.95);
+        }
+      }
+
+      // 6. 4D Gummy Bears + 4D Bear Skins + 4D Bear Hats
       const sorted = [...w.bears].sort((a, b) => Math.abs(b.w - w.wCam) - Math.abs(a.w - w.wCam));
       const hat = w.selectedHat || 'none';
+      const skin = w.selectedSkin || 'default';
       for (const b of sorted) {
         const p = project4Dto3D(b.x, b.y, b.z, b.w, w.wCam, w.xwAngle, w.zwAngle);
         const wDelta = b.w - w.wCam;
-        const wAlpha = Math.max(0.24, 0.96 - Math.abs(wDelta) * 0.16);
+        let wAlpha = Math.max(0.24, 0.96 - Math.abs(wDelta) * 0.16);
+        let rgb = b.flavor.rgb;
+        let core = b.flavor.core;
+        if (skin === 'neon') {
+          rgb = [Math.min(1, rgb[0] * 1.35 + 0.15), Math.min(1, rgb[1] * 1.35 + 0.15), Math.min(1, rgb[2] * 1.35 + 0.15)];
+          core = [1, 1, 1];
+        } else if (skin === 'glass') {
+          wAlpha *= 0.62;
+          core = [0.85, 0.98, 1.0];
+        } else if (skin === 'chrome') {
+          rgb = [0.55 + 0.45 * Math.sin(timeSec * 3 + b.x), 0.55 + 0.45 * Math.sin(timeSec * 3 + b.z + 2), 0.55 + 0.45 * Math.sin(timeSec * 3 + b.w + 4)];
+          core = [1, 1, 1];
+        } else if (skin === 'cosmic') {
+          rgb = [0.18 + rgb[0] * 0.35, 0.10 + rgb[1] * 0.35, 0.42 + rgb[2] * 0.5];
+          core = [0.72, 0.45, 1.0];
+        }
         const sc = b.scale * p[4];
         mat4TRS(this.model, p[0], p[1], p[2], b.rx, b.ry, b.rz, sc, sc, sc);
-        this.drawObj(this.bearVAO, b.flavor.rgb, b.flavor.core, wAlpha, b.frozen, wDelta, b.yamBoost, b.ripple);
+        this.drawObj(this.bearVAO, rgb, core, wAlpha, b.frozen, wDelta, b.yamBoost, b.ripple);
 
         if (hat !== 'none') {
           const hy = p[1] + 1.15 * sc;
@@ -1416,6 +1750,244 @@
     audio.playBoop(1.0);
   });
 
+  // Coins & Achievement Toast
+  const coinsEl = document.getElementById('coins-4d');
+  const achToastEl = document.getElementById('ach-toast-4d');
+  let achTimer = null;
+  function syncCoins() {
+    const c = (progression && progression.data.coins) || 0;
+    if (coinsEl) coinsEl.textContent = String(c);
+    const sc = document.getElementById('shop-coins-4d');
+    if (sc) sc.textContent = String(c);
+  }
+  syncCoins();
+  world.onCoinsUpdate = syncCoins;
+  if (progression) {
+    progression.onUnlock = (ach) => {
+      if (!achToastEl) return;
+      achToastEl.textContent = `🏆 Unlocked: ${ach.icon} ${ach.title}!`;
+      achToastEl.hidden = false;
+      clearTimeout(achTimer);
+      achTimer = setTimeout(() => { achToastEl.hidden = true; }, 3200);
+    };
+  }
+
+  // 4D Gravity Mode
+  const btnGrav = document.getElementById('btn-grav-4d');
+  function cycleGrav4D() {
+    const mode = world.cycleGravityMode();
+    const labels = { normal: '🪐 Grav: Normal', zerog: '🪐 Grav: Zero-G', antig: '🪐 Grav: Anti-G' };
+    if (btnGrav) btnGrav.textContent = labels[mode] || '🪐 Grav';
+    audio.playBoop(mode === 'normal' ? 0.9 : 1.25);
+    showToast(`${labels[mode]} active!`);
+  }
+  if (btnGrav) btnGrav.addEventListener('click', cycleGrav4D);
+
+  // 4D Bear Skin / Material Selector
+  const btnSkin = document.getElementById('btn-skin-4d');
+  if (btnSkin) {
+    btnSkin.addEventListener('click', () => {
+      const items = (window.GummyApp.SHOP_ITEMS || []).filter((x) => x.type === 'skin');
+      const owned = progression ? items.filter((x) => progression.isItemOwned(x.id)) : items;
+      const curIdx = Math.max(0, owned.findIndex((x) => x.value === world.selectedSkin));
+      const next = owned[(curIdx + 1) % owned.length];
+      if (!next) return;
+      world.selectedSkin = next.value;
+      if (progression) progression.setSkin(next.value);
+      audio.playBoop(1.2);
+      showToast(`${next.icon} 4D Skin: ${next.name}`);
+    });
+  }
+
+  // 2P Local 4D Versus Mode
+  const btnPvp = document.getElementById('btn-pvp-4d');
+  const pvpHud = document.getElementById('pvp-4d-hud');
+  const pvpP1El = document.getElementById('pvp-p1-score');
+  const pvpP2El = document.getElementById('pvp-p2-score');
+  world.onPvpUpdate = () => {
+    if (pvpHud) pvpHud.hidden = !world.pvp.active;
+    if (btnPvp) btnPvp.setAttribute('aria-pressed', String(world.pvp.active));
+    if (pvpP1El) pvpP1El.textContent = String(world.pvp.p1Score);
+    if (pvpP2El) pvpP2El.textContent = String(world.pvp.p2Score);
+  };
+  if (btnPvp) {
+    btnPvp.addEventListener('click', () => {
+      world.togglePvp();
+      if (world.pvp.active) showToast('⚔️ 2P Local 4D Versus! P1: WASD+Space · P2: Arrows+Enter');
+    });
+  }
+
+  // 4D Photo Mode
+  const btnPhoto = document.getElementById('btn-photo-4d');
+  const photoBar = document.getElementById('photo-4d-bar');
+  const btnSnap = document.getElementById('btn-snap-4d');
+  const btnExitPhoto = document.getElementById('btn-exit-photo-4d');
+  function setPhotoMode(on) {
+    world.paused = on;
+    document.body.classList.toggle('photo-mode-4d', on);
+    if (photoBar) photoBar.hidden = !on;
+  }
+  if (btnPhoto) btnPhoto.addEventListener('click', () => setPhotoMode(!world.paused));
+  if (btnExitPhoto) btnExitPhoto.addEventListener('click', () => setPhotoMode(false));
+  if (btnSnap) {
+    btnSnap.addEventListener('click', () => {
+      renderer.render(performance.now() * 0.001);
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gummy-bounce-4d-${Date.now()}.png`;
+      a.click();
+      if (progression) progression.unlock('photo_4d');
+      audio.playScore(2);
+      showToast('📸 4D Tesseract Snapshot saved!');
+    });
+  }
+
+  // Custom 4D Level Builder
+  const btnBuilder = document.getElementById('btn-builder-4d');
+  const builderPanel = document.getElementById('builder-4d-panel');
+  const LEVEL_STORAGE_KEY = 'gummybounce4d_custom_level_v1';
+  function toggleBuilder() {
+    if (!builderPanel) return;
+    builderPanel.hidden = !builderPanel.hidden;
+    if (btnBuilder) btnBuilder.setAttribute('aria-pressed', String(!builderPanel.hidden));
+  }
+  if (btnBuilder) btnBuilder.addEventListener('click', toggleBuilder);
+  const bindPreset = (id, name) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', () => { world.loadPreset(name); updateRadar(); showToast(`🧱 Loaded ${name} 4D preset!`); });
+  };
+  bindPreset('btn-preset-pinball', 'pinball');
+  bindPreset('btn-preset-gauntlet', 'gauntlet');
+  bindPreset('btn-preset-zerog', 'zerog');
+  const btnClearLvl = document.getElementById('btn-clear-level-4d');
+  if (btnClearLvl) btnClearLvl.addEventListener('click', () => { world.clearPortals(); world.clearBumpers(); updateRadar(); showToast('🗑️ Cleared 4D obstacles'); });
+  const btnSaveLvl = document.getElementById('btn-save-level-4d');
+  if (btnSaveLvl) {
+    btnSaveLvl.addEventListener('click', () => {
+      localStorage.setItem(LEVEL_STORAGE_KEY, JSON.stringify(world.exportLevel()));
+      if (progression) progression.unlock('builder_4d');
+      showToast('💾 Saved Custom 4D Level!');
+    });
+  }
+  const btnLoadLvl = document.getElementById('btn-load-level-4d');
+  if (btnLoadLvl) {
+    btnLoadLvl.addEventListener('click', () => {
+      try {
+        const raw = localStorage.getItem(LEVEL_STORAGE_KEY);
+        if (raw && world.importLevel(JSON.parse(raw))) {
+          updateRadar();
+          showToast('📂 Loaded Custom 4D Level!');
+        } else {
+          showToast('No saved 4D level found yet!');
+        }
+      } catch {
+        showToast('Could not load saved level.');
+      }
+    });
+  }
+  const btnShareLvl = document.getElementById('btn-share-level-4d');
+  if (btnShareLvl) {
+    btnShareLvl.addEventListener('click', () => {
+      const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(world.exportLevel()))));
+      location.hash = `level=${encoded}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(location.href).catch(() => {});
+      }
+      if (progression) progression.unlock('builder_4d');
+      showToast('🔗 Shareable 4D Level URL updated in address bar!');
+    });
+  }
+  if (location.hash && location.hash.startsWith('#level=')) {
+    try {
+      const lvl = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(7)))));
+      world.importLevel(lvl);
+    } catch {
+      // Ignore malformed hash
+    }
+  }
+
+  // Shop, Daily Challenges & Trophy Modal
+  const btnShop = document.getElementById('btn-shop-4d');
+  const shopModal = document.getElementById('shop-4d-modal');
+  const btnCloseShop = document.getElementById('btn-close-shop-4d');
+  function renderShopModal() {
+    syncCoins();
+    const dailyList = document.getElementById('daily-list-4d');
+    const shopGrid = document.getElementById('shop-grid-4d');
+    const achGrid = document.getElementById('ach-grid-4d');
+    const achCount = document.getElementById('ach-count-4d');
+    if (dailyList && progression) {
+      dailyList.innerHTML = '';
+      for (const ch of (window.GummyApp.DAILY_CHALLENGES || [])) {
+        const cur = (progression.data.dailyProgress && progression.data.dailyProgress[ch.id]) || 0;
+        const claimed = Boolean(progression.data.dailyClaimed && progression.data.dailyClaimed[ch.id]);
+        const row = document.createElement('div');
+        row.className = 'daily-row-4d';
+        row.innerHTML = `<span>${ch.icon} ${ch.label} (${cur}/${ch.goal})</span>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `action-btn${cur >= ch.goal && !claimed ? ' primary' : ''}`;
+        btn.textContent = claimed ? '✅ Claimed' : cur >= ch.goal ? `Claim +${ch.reward} 🪙` : `+${ch.reward} 🪙`;
+        btn.disabled = claimed || cur < ch.goal;
+        btn.addEventListener('click', () => {
+          if (progression.claimDaily(ch.id)) {
+            audio.playScore(2);
+            renderShopModal();
+          }
+        });
+        row.append(btn);
+        dailyList.append(row);
+      }
+    }
+    if (shopGrid && progression) {
+      shopGrid.innerHTML = '';
+      for (const item of (window.GummyApp.SHOP_ITEMS || [])) {
+        const owned = progression.isItemOwned(item.id);
+        const equipped = (item.type === 'skin' && world.selectedSkin === item.value) ||
+          (item.type === 'theme' && world.arenaTheme === item.value);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `shop-item-btn${equipped ? ' equipped' : ''}`;
+        btn.innerHTML = `<span>${item.icon} ${item.name}</span><small>${equipped ? '✅ Equipped' : owned ? 'Equip' : `🪙 ${item.cost}`}</small>`;
+        btn.addEventListener('click', () => {
+          const res = progression.buyShopItem(item.id);
+          if (!res.ok) {
+            showToast(`Need ${item.cost} 🪙! Hit bumpers, portals & bosses to earn more.`);
+            return;
+          }
+          if (item.type === 'skin') world.selectedSkin = item.value;
+          if (item.type === 'theme') world.arenaTheme = item.value;
+          audio.playScore(1);
+          renderShopModal();
+        });
+        shopGrid.append(btn);
+      }
+    }
+    if (achGrid && progression) {
+      const allAch = window.GummyApp.ACHIEVEMENTS || [];
+      const unlockedMap = progression.data.unlocked || {};
+      const unlockedCount = allAch.filter((a) => unlockedMap[a.id]).length;
+      if (achCount) achCount.textContent = `${unlockedCount}/${allAch.length}`;
+      achGrid.innerHTML = '';
+      for (const a of allAch) {
+        const card = document.createElement('div');
+        card.className = `ach-card-4d${unlockedMap[a.id] ? ' unlocked' : ''}`;
+        card.innerHTML = `<strong>${a.icon} ${a.title}</strong><div>${a.desc}</div>`;
+        achGrid.append(card);
+      }
+    }
+  }
+  if (btnShop && shopModal) {
+    btnShop.addEventListener('click', () => {
+      renderShopModal();
+      shopModal.hidden = false;
+    });
+  }
+  if (btnCloseShop && shopModal) {
+    btnCloseShop.addEventListener('click', () => { shopModal.hidden = true; });
+  }
+
   // Pointer Controls (True 3D Raycasting + 4D Tools + 4D Thieves + 4D Portals)
   let dragging = false, orbiting = false, px = 0, py = 0, blasterOn = false, lastShot = 0;
   let grabRef = [0, 2, 0], flingVel = [0, 0, 0], lastMove = 0, aimPt = [0, 1, 0];
@@ -1448,6 +2020,13 @@
       updateRadar();
       audio.playBoop(0.75);
       showToast('🌀 Cleared 4D Wormhole Portals');
+      return;
+    }
+    if (currentMode === 'bumper' && e.altKey && e.button === 0) {
+      world.clearBumpers();
+      updateRadar();
+      audio.playBoop(0.75);
+      showToast('🎰 Cleared 4D Pinball Bumpers');
       return;
     }
     if (e.button === 1 || e.button === 2 || e.altKey) { orbiting = true; return; }
@@ -1497,6 +2076,11 @@
       updateRadar();
       audio.playPortalWhoosh();
       showToast(`🌀 Placed ${slot === 'a' ? 'Cyan' : 'Orange'} 4D Portal at W=${world.wCam.toFixed(1)}!`);
+    } else if (currentMode === 'bumper') {
+      world.placeBumper(aimPt[0], Math.max(1.8, aimPt[1] + 1.5), aimPt[2]);
+      updateRadar();
+      audio.playTrampoline();
+      showToast(`🎰 Placed 4D Bumper at W=${world.wCam.toFixed(1)}! (Alt+click to clear)`);
     } else if (currentMode === 'vortex' || currentMode === 'puff' || currentMode === 'cryo' || currentMode === 'yams') {
       world.activeField = { type: currentMode, x: aimPt[0], y: 0, z: aimPt[2], shrink: e.shiftKey };
       audio.playBeamPulse(currentMode === 'yams' ? 'puff' : currentMode);
@@ -1567,8 +2151,9 @@
     renderer.cam.distance = Math.max(9, Math.min(32, renderer.cam.distance + e.deltaY * 0.012));
   }, { passive: false });
 
-  const KEYS = { '1': 'grab', '2': 'slingshot', '3': 'wave', '4': 'vortex', '5': 'blaster', '6': 'puff', '7': 'cryo', '8': 'yams', '9': 'blackhole', 'p': 'portal', 'P': 'portal' };
+  const KEYS = { '1': 'grab', '2': 'slingshot', '3': 'wave', '4': 'vortex', '5': 'blaster', '6': 'puff', '7': 'cryo', '8': 'yams', '9': 'blackhole', 'p': 'portal', 'P': 'portal', 'm': 'bumper', 'M': 'bumper' };
   window.addEventListener('keydown', (e) => {
+    world.keys[e.code] = true;
     if (KEYS[e.key]) { setMode(KEYS[e.key]); audio.playBoop(1.05); }
     else if (e.key === '0') { world.wPhaseZap(); audio.playPortalWhoosh(); showToast('⚡ W-Zap!'); }
     else if (e.key === 'q' || e.key === 'Q') setWSlice(world.wCam - 0.5);
@@ -1577,8 +2162,19 @@
     else if (e.key === 'n' || e.key === 'N') world.spawnBear((Math.random() - 0.5) * 8, 9, (Math.random() - 0.5) * 6, world.wCam);
     else if (e.key === 'b' || e.key === 'B') world.toggleBoss();
     else if (e.key === 'v' || e.key === 'V') world.toggleSurvival();
-    else if (e.key === 'd' || e.key === 'D') toggleDj4D();
+    else if ((e.key === 'd' || e.key === 'D') && !world.pvp.active) toggleDj4D();
+    else if (e.key === 'g' || e.key === 'G') cycleGrav4D();
+    else if (e.key === 'k' || e.key === 'K') world.togglePvp();
+    else if (e.key === 'l' || e.key === 'L') toggleBuilder();
+    else if (e.key === 'c' || e.key === 'C') setPhotoMode(!world.paused);
+    else if (e.key === 'Escape') {
+      if (shopModal && !shopModal.hidden) shopModal.hidden = true;
+      else if (world.paused) setPhotoMode(false);
+    }
     else if (e.key === 'r' || e.key === 'R') { renderer.cam.yaw = 0; renderer.cam.pitch = 0.34; renderer.cam.distance = 20.5; setWSlice(0); }
+  });
+  window.addEventListener('keyup', (e) => {
+    world.keys[e.code] = false;
   });
 
   window.addEventListener('resize', () => renderer.syncSize());
@@ -1597,6 +2193,7 @@
     for (const b of world.bears) addDot(b.w);
     if (world.portals.a) addDot(world.portals.a.w, 'portal');
     if (world.portals.b) addDot(world.portals.b.w, 'portal');
+    for (const bm of world.bumpers) addDot(bm.w, 'portal');
     if (world.boss.active) addDot(world.boss.w, 'boss');
     if (world.survival.active) {
       for (const th of world.survival.thieves) addDot(th.w, 'boss');

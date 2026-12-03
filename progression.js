@@ -23,7 +23,31 @@
     { id: 'bubble_pop', icon: '🫧', title: 'Bubble Trouble', desc: 'Trap a bear in a Soap Bubble.' },
     { id: 'lava_floor', icon: '🌋', title: 'Floor is Lava', desc: 'Turn on Floor is Lava mode.' },
     { id: 'king_gummy', icon: '🐻', title: 'Royal Rumble', desc: 'Summon King Gummy Mega-Boss.' },
-    { id: 'chaos_lord', icon: '🎲', title: 'Agent of Chaos', desc: 'Trigger a Random Chaos Event!' }
+    { id: 'chaos_lord', icon: '🎲', title: 'Agent of Chaos', desc: 'Trigger a Random Chaos Event!' },
+    { id: 'zero_g_4d', icon: '🪐', title: '4D Astronaut', desc: 'Activate Zero-G or Anti-Gravity in Arena 2.' },
+    { id: 'bumper_4d', icon: '🎰', title: 'Hyper-Pinball', desc: 'Bounce a bear off a 4D Pinball Bumper.' },
+    { id: 'photo_4d', icon: '📷', title: 'Tesseract Paparazzi', desc: 'Snap a 4D Photo Mode screenshot.' },
+    { id: 'pvp_4d', icon: '⚔️', title: '4D Arena Rivals', desc: 'Score a goal in 2P Local 4D Versus!' },
+    { id: 'builder_4d', icon: '🧱', title: 'Hyper-Architect', desc: 'Save or share a Custom 4D Level.' },
+    { id: 'coin_rich', icon: '🪙', title: 'Gummy Tycoon', desc: 'Collect 200+ Gummy Coins.' }
+  ];
+
+  const SHOP_ITEMS = [
+    { id: 'skin_default', type: 'skin', value: 'default', icon: '🧸', name: 'Classic Gummy', cost: 0 },
+    { id: 'skin_neon', type: 'skin', value: 'neon', icon: '⚡', name: 'Neon Plasma', cost: 40 },
+    { id: 'skin_glass', type: 'skin', value: 'glass', icon: '💎', name: 'Glass Jelly', cost: 60 },
+    { id: 'skin_chrome', type: 'skin', value: 'chrome', icon: '🌈', name: 'Rainbow Chrome', cost: 90 },
+    { id: 'skin_cosmic', type: 'skin', value: 'cosmic', icon: '🌌', name: 'Cosmic Matte', cost: 120 },
+    { id: 'theme_quantum', type: 'theme', value: 'quantum', icon: '💠', name: 'Quantum Grid', cost: 0 },
+    { id: 'theme_candy', type: 'theme', value: 'candy', icon: '🍬', name: 'Candy Nebula', cost: 50 },
+    { id: 'theme_cyber', type: 'theme', value: 'cyber', icon: '🟣', name: 'Cyber Synth', cost: 75 },
+    { id: 'theme_void', type: 'theme', value: 'void', icon: '🕳️', name: 'Deep Void', cost: 100 }
+  ];
+
+  const DAILY_CHALLENGES = [
+    { id: 'd_portals', icon: '🌀', label: 'Warp 5 bears through 4D Portals', goal: 5, reward: 35 },
+    { id: 'd_bumpers', icon: '🎰', label: 'Hit 8 4D Pinball Bumpers', goal: 8, reward: 40 },
+    { id: 'd_thieves', icon: '👻', label: 'Repel 5 Survival Thieves', goal: 5, reward: 45 }
   ];
 
   const HATS = [
@@ -43,6 +67,7 @@
 
   const DEFAULT_SAVE = {
     bestHoopScore: 0,
+    best4DScore: 0,
     bestTimeAttack: 0,
     bestSurvivalWave: 0,
     bossesDefeated: 0,
@@ -52,6 +77,13 @@
     bumperHits: 0,
     hardcoreRepelled: 0,
     bowlingStrikes: 0,
+    coins: 60,
+    ownedItems: { skin_default: true, theme_quantum: true },
+    selectedSkin: 'default',
+    selectedArenaTheme: 'quantum',
+    dailyDate: '',
+    dailyProgress: {},
+    dailyClaimed: {},
     unlocked: {},
     selectedHat: 'none'
   };
@@ -70,17 +102,39 @@
     }
 
     load() {
+      const today = new Date().toISOString().slice(0, 10);
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { ...DEFAULT_SAVE, unlocked: {} };
+        if (!raw) {
+          return {
+            ...DEFAULT_SAVE,
+            ownedItems: { ...DEFAULT_SAVE.ownedItems },
+            dailyDate: today,
+            dailyProgress: {},
+            dailyClaimed: {},
+            unlocked: {}
+          };
+        }
         const parsed = JSON.parse(raw);
+        const sameDay = parsed.dailyDate === today;
         return {
           ...DEFAULT_SAVE,
           ...parsed,
+          ownedItems: { ...DEFAULT_SAVE.ownedItems, ...(parsed.ownedItems || {}) },
+          dailyDate: today,
+          dailyProgress: sameDay ? { ...(parsed.dailyProgress || {}) } : {},
+          dailyClaimed: sameDay ? { ...(parsed.dailyClaimed || {}) } : {},
           unlocked: { ...(parsed.unlocked || {}) }
         };
       } catch {
-        return { ...DEFAULT_SAVE, unlocked: {} };
+        return {
+          ...DEFAULT_SAVE,
+          ownedItems: { ...DEFAULT_SAVE.ownedItems },
+          dailyDate: today,
+          dailyProgress: {},
+          dailyClaimed: {},
+          unlocked: {}
+        };
       }
     }
 
@@ -221,10 +275,81 @@
       this.unlock('chaos_lord');
       this.advanceMission('m_chaos', 1);
     }
+
+    addCoins(amount) {
+      if (!amount || amount <= 0) return;
+      this.data.coins = (this.data.coins || 0) + amount;
+      if (this.data.coins >= 200) this.unlock('coin_rich');
+      this.save();
+    }
+
+    isItemOwned(itemId) {
+      const item = SHOP_ITEMS.find((x) => x.id === itemId);
+      if (!item) return false;
+      if (item.cost === 0) return true;
+      return Boolean(this.data.ownedItems && this.data.ownedItems[itemId]);
+    }
+
+    buyShopItem(itemId) {
+      const item = SHOP_ITEMS.find((x) => x.id === itemId);
+      if (!item) return { ok: false, reason: 'missing' };
+      if (this.isItemOwned(itemId)) {
+        if (item.type === 'skin') this.setSkin(item.value);
+        if (item.type === 'theme') this.setArenaTheme(item.value);
+        return { ok: true, equipped: true };
+      }
+      if ((this.data.coins || 0) < item.cost) return { ok: false, reason: 'coins' };
+      this.data.coins -= item.cost;
+      this.data.ownedItems = { ...(this.data.ownedItems || {}), [itemId]: true };
+      if (item.type === 'skin') this.data.selectedSkin = item.value;
+      if (item.type === 'theme') this.data.selectedArenaTheme = item.value;
+      this.save();
+      return { ok: true, purchased: true };
+    }
+
+    setSkin(skinVal) {
+      this.data.selectedSkin = skinVal;
+      this.save();
+    }
+
+    setArenaTheme(themeVal) {
+      this.data.selectedArenaTheme = themeVal;
+      this.save();
+    }
+
+    advanceDaily(id, delta = 1) {
+      const ch = DAILY_CHALLENGES.find((c) => c.id === id);
+      if (!ch) return;
+      const cur = (this.data.dailyProgress && this.data.dailyProgress[id]) || 0;
+      const next = Math.min(ch.goal, cur + delta);
+      if (next === cur) return;
+      this.data.dailyProgress = { ...(this.data.dailyProgress || {}), [id]: next };
+      this.save();
+    }
+
+    claimDaily(id) {
+      const ch = DAILY_CHALLENGES.find((c) => c.id === id);
+      if (!ch) return false;
+      const cur = (this.data.dailyProgress && this.data.dailyProgress[id]) || 0;
+      if (cur < ch.goal) return false;
+      if (this.data.dailyClaimed && this.data.dailyClaimed[id]) return false;
+      this.data.dailyClaimed = { ...(this.data.dailyClaimed || {}), [id]: true };
+      this.addCoins(ch.reward);
+      return true;
+    }
+
+    record4DScore(score) {
+      if (score > (this.data.best4DScore || 0)) {
+        this.data.best4DScore = score;
+        this.save();
+      }
+    }
   }
 
   window.GummyApp = window.GummyApp || {};
   window.GummyApp.ACHIEVEMENTS = ACHIEVEMENTS;
   window.GummyApp.HATS = HATS;
+  window.GummyApp.SHOP_ITEMS = SHOP_ITEMS;
+  window.GummyApp.DAILY_CHALLENGES = DAILY_CHALLENGES;
   window.GummyApp.progression = new GummyProgression();
 })();
