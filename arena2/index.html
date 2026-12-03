@@ -27,6 +27,7 @@
     <div class="hud-stats">
       <span class="stat-pill">🎯 <strong id="score-4d">0</strong></span>
       <span class="stat-pill">🏆 Best: <strong id="best-4d">0</strong></span>
+      <span class="stat-pill coin-pill">🪙 <strong id="coins-4d">60</strong></span>
       <span class="stat-pill w-pill">🌌 W: <strong id="w-slice-val">0.0</strong></span>
       <span class="stat-pill">🧸 <strong id="bears-4d">0</strong></span>
     </div>
@@ -34,10 +35,16 @@
     <div class="action-bar">
       <button type="button" id="btn-drop-4d" class="action-btn primary" title="Drop 4D Bear (N)">＋ Drop</button>
       <button type="button" id="btn-quake-4d" class="action-btn yam" title="4D Yam Quake (Y)">🍠 Quake</button>
+      <button type="button" id="btn-grav-4d" class="action-btn grav" title="Cycle 4D Gravity: Normal / Zero-G / Anti-G (G)">🪐 Grav: Normal</button>
       <button type="button" id="btn-boss-4d" class="action-btn danger" title="Toggle 4D Obtuse Titan Boss (B)">👹 4D Boss</button>
       <button type="button" id="btn-survival-4d" class="action-btn surv" aria-pressed="false" title="Toggle 4D Wave Survival (V)">👻 Survival</button>
+      <button type="button" id="btn-pvp-4d" class="action-btn pvp" aria-pressed="false" title="Toggle 2P Local 4D Versus (K)">⚔️ 2P Versus</button>
       <button type="button" id="btn-dj-4d" class="action-btn dj" aria-pressed="false" title="Toggle 128-BPM 4D DJ Rave Synth (D)">🎵 DJ Rave</button>
       <button type="button" id="btn-hat-4d" class="action-btn" title="Cycle 4D Bear Hats">🎩 Hat</button>
+      <button type="button" id="btn-skin-4d" class="action-btn" title="Cycle 4D Bear Material/Skin">💎 Skin</button>
+      <button type="button" id="btn-builder-4d" class="action-btn" aria-pressed="false" title="Custom 4D Level Builder (L)">🧱 Builder</button>
+      <button type="button" id="btn-shop-4d" class="action-btn shop" title="Shop, Daily Challenges & Trophies">🛍️ Shop</button>
+      <button type="button" id="btn-photo-4d" class="action-btn" title="4D Photo Mode (C)">📷 Photo</button>
       <button type="button" id="btn-chaos-4d" class="action-btn chaos" title="4D Hyper-Chaos">🎲 Chaos</button>
       <button type="button" id="btn-reset-cam-4d" class="icon-btn" title="Reset 4D Camera (R)">🎥</button>
     </div>
@@ -94,9 +101,63 @@
       <span>Click 4D Thieves or blast them!</span>
     </div>
 
-    <div id="toast-4d" class="toast-4d" hidden></div>
+    <!-- 2P Local 4D Versus HUD -->
+    <div id="pvp-4d-hud" class="pvp-4d-hud" hidden>
+      <span class="pvp-p1">P1 (WASD+Space): <strong id="pvp-p1-score">0</strong></span>
+      <span>⚔️</span>
+      <span class="pvp-p2">P2 (Arrows+Enter): <strong id="pvp-p2-score">0</strong></span>
+    </div>
 
-    <!-- Sleek Bottom 4D Tool Dock (11 4D Tools including 4D Wormhole Portals!) -->
+    <!-- 4D Photo Mode Bar -->
+    <div id="photo-4d-bar" class="photo-4d-bar" hidden>
+      <span>📷 4D PHOTO MODE — Orbit &amp; Rotate XW/ZW freely</span>
+      <button type="button" id="btn-snap-4d" class="action-btn primary">📸 Snap PNG</button>
+      <button type="button" id="btn-exit-photo-4d" class="action-btn">▶ Resume</button>
+    </div>
+
+    <!-- Custom 4D Level Builder Drawer -->
+    <aside id="builder-4d-panel" class="builder-4d-panel" hidden aria-label="4D Level Builder">
+      <div class="w-title">🧱 4D Level Builder</div>
+      <div class="builder-btns">
+        <button type="button" id="btn-preset-pinball" class="action-btn">🎰 Pinball</button>
+        <button type="button" id="btn-preset-gauntlet" class="action-btn">🌀 Wormhole</button>
+        <button type="button" id="btn-preset-zerog" class="action-btn">🪐 Zero-G</button>
+        <button type="button" id="btn-clear-level-4d" class="action-btn danger">🗑️ Clear</button>
+      </div>
+      <div class="builder-btns">
+        <button type="button" id="btn-save-level-4d" class="action-btn primary">💾 Save</button>
+        <button type="button" id="btn-load-level-4d" class="action-btn">📂 Load</button>
+        <button type="button" id="btn-share-level-4d" class="action-btn shop">🔗 Share URL</button>
+      </div>
+    </aside>
+
+    <!-- Shop, Daily Challenges & Trophies Modal -->
+    <div id="shop-4d-modal" class="shop-4d-modal" hidden role="dialog" aria-modal="true" aria-label="4D Shop & Daily Challenges">
+      <div class="shop-4d-card">
+        <div class="shop-4d-head">
+          <h2>🛍️ Gummy Shop &amp; Daily 4D</h2>
+          <span class="stat-pill coin-pill">🪙 <strong id="shop-coins-4d">60</strong></span>
+          <button type="button" id="btn-close-shop-4d" class="icon-btn" aria-label="Close Shop">✕</button>
+        </div>
+        <section class="shop-section">
+          <h3>📅 Daily Challenges</h3>
+          <div id="daily-list-4d" class="daily-list-4d"></div>
+        </section>
+        <section class="shop-section">
+          <h3>💎 Bear Skins &amp; 🌌 Arena Themes</h3>
+          <div id="shop-grid-4d" class="shop-grid-4d"></div>
+        </section>
+        <section class="shop-section">
+          <h3>🏆 Achievements (<span id="ach-count-4d">0/0</span>)</h3>
+          <div id="ach-grid-4d" class="ach-grid-4d"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="toast-4d" class="toast-4d" hidden></div>
+    <div id="ach-toast-4d" class="ach-toast-4d" hidden></div>
+
+    <!-- Sleek Bottom 4D Tool Dock (12 4D Tools) -->
     <nav class="tool-dock" id="toolbar-4d" aria-label="4D Tools">
       <button type="button" class="tool-btn" data-mode="grab" aria-pressed="true" title="4D Grab & Throw (1)">✋<span>Grab</span></button>
       <button type="button" class="tool-btn" data-mode="slingshot" aria-pressed="false" title="4D Slingshot Aim & Launch (2)">🏹<span>Sling</span></button>
@@ -108,6 +169,7 @@
       <button type="button" class="tool-btn" data-mode="yams" aria-pressed="false" title="Steady 4D Yams Ray (8)">🍠<span>Yams</span></button>
       <button type="button" class="tool-btn" data-mode="blackhole" aria-pressed="false" title="4D Singularity Black Hole (9)">🕳️<span>4D Hole</span></button>
       <button type="button" class="tool-btn" data-mode="portal" aria-pressed="false" title="4D Wormhole Portals — warp bears between W-slices! Alt+click clears (P)">🌀<span>4D Portal</span></button>
+      <button type="button" class="tool-btn" data-mode="bumper" aria-pressed="false" title="Place 4D Pinball Bumpers! Alt+click clears (M)">🎰<span>4D Bumper</span></button>
       <button type="button" class="tool-btn" data-mode="wzap" aria-pressed="false" title="Pull all bears into your W-Slice! (0)">⚡<span>W-Zap</span></button>
     </nav>
 
