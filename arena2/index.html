@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gummy Bounce Arena 2 (4D) — Quantum Tesseract Edition</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='50' font-size='48'>💠</text></svg>">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="../audio.js"></script>
+  <script defer src="../mesh3d.js"></script>
+  <script defer src="../progression.js"></script>
+  <script defer src="arena2-4d.js"></script>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <a href="../index.html" class="back-link" title="Back to Gummy Bounce 3D">← 3D Arena</a>
+      <div class="brand-badge">
+        <span class="brand-icon" aria-hidden="true">💠</span>
+        <div class="brand-text">
+          <h1>GUMMY BOUNCE <span class="badge-4d">4D ARENA 2</span></h1>
+          <p class="subtitle">Quantum Tesseract Soft-Body Physics</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-stats">
+      <span class="stat-pill">🎯 <strong id="score-4d">0</strong></span>
+      <span class="stat-pill">🏆 Best: <strong id="best-4d">0</strong></span>
+      <span class="stat-pill w-pill">🌌 W: <strong id="w-slice-val">0.0</strong></span>
+      <span class="stat-pill">🧸 <strong id="bears-4d">0</strong></span>
+    </div>
+
+    <div class="action-bar">
+      <button type="button" id="btn-drop-4d" class="action-btn primary" title="Drop 4D Bear (N)">＋ Drop</button>
+      <button type="button" id="btn-quake-4d" class="action-btn yam" title="4D Yam Quake (Y)">🍠 Quake</button>
+      <button type="button" id="btn-boss-4d" class="action-btn danger" title="Toggle 4D Obtuse Titan Boss (B)">👹 4D Boss</button>
+      <button type="button" id="btn-survival-4d" class="action-btn surv" aria-pressed="false" title="Toggle 4D Wave Survival (V)">👻 Survival</button>
+      <button type="button" id="btn-dj-4d" class="action-btn dj" aria-pressed="false" title="Toggle 128-BPM 4D DJ Rave Synth (D)">🎵 DJ Rave</button>
+      <button type="button" id="btn-hat-4d" class="action-btn" title="Cycle 4D Bear Hats">🎩 Hat</button>
+      <button type="button" id="btn-chaos-4d" class="action-btn chaos" title="4D Hyper-Chaos">🎲 Chaos</button>
+      <button type="button" id="btn-reset-cam-4d" class="icon-btn" title="Reset 4D Camera (R)">🎥</button>
+    </div>
+  </header>
+
+  <main class="stage-wrap">
+    <canvas id="canvas-4d"></canvas>
+
+    <!-- 4D Hyper-Dimension Control Dock with Touch W-/W+ -->
+    <aside class="w-dock" aria-label="4th Dimension Controls">
+      <div class="w-title">🌌 4D Hyper-Controls</div>
+      <div class="w-touch-row">
+        <button type="button" id="btn-w-minus" class="w-step-btn" title="Shift W-Slice Down (Q)">◀ W-</button>
+        <strong id="w-slider-lbl">0.0</strong>
+        <button type="button" id="btn-w-plus" class="w-step-btn" title="Shift W-Slice Up (E)">W+ ▶</button>
+      </div>
+      <label class="w-row">
+        <input type="range" id="slider-w" min="-50" max="50" value="0" aria-label="W-Slice position">
+      </label>
+      <div class="w-radar-wrap" title="Live 4D W-Dimension Radar: cyan=bears, red=boss/thieves, gold=portals">
+        <span class="w-radar-label">-5W</span>
+        <div id="w-radar" class="w-radar">
+          <div id="w-radar-cam" class="w-radar-cam"></div>
+        </div>
+        <span class="w-radar-label">+5W</span>
+      </div>
+      <label class="w-row">
+        <span>XW Hyper-Rot: <strong id="xw-lbl">18°</strong></span>
+        <input type="range" id="slider-xw" min="-180" max="180" value="18">
+      </label>
+      <label class="w-row">
+        <span>ZW Hyper-Rot: <strong id="zw-lbl">-12°</strong></span>
+        <input type="range" id="slider-zw" min="-180" max="180" value="-12">
+      </label>
+      <label class="w-toggle">
+        <input type="checkbox" id="chk-auto-4d" checked> Auto-Rotate Tesseract
+      </label>
+    </aside>
+
+    <!-- 4D Boss HP Bar -->
+    <div id="boss-4d-hud" class="boss-4d-hud" hidden>
+      <span>👹 4D OBTUSE TITAN (W: <strong id="boss-w-val">0.0</strong>)</span>
+      <div class="hp-track"><div id="boss-4d-fill" class="hp-fill"></div></div>
+      <strong id="boss-4d-hp">120 / 120</strong>
+    </div>
+
+    <!-- 4D Wave Survival HUD -->
+    <div id="surv-4d-hud" class="surv-4d-hud" hidden>
+      <span>👻 4D SURVIVAL</span>
+      <span>Wave: <strong id="surv-4d-wave">1</strong></span>
+      <span>·</span>
+      <span>Repelled: <strong id="surv-4d-repelled">0</strong></span>
+      <span>·</span>
+      <span>Click 4D Thieves or blast them!</span>
+    </div>
+
+    <div id="toast-4d" class="toast-4d" hidden></div>
+
+    <!-- Sleek Bottom 4D Tool Dock (11 4D Tools including 4D Wormhole Portals!) -->
+    <nav class="tool-dock" id="toolbar-4d" aria-label="4D Tools">
+      <button type="button" class="tool-btn" data-mode="grab" aria-pressed="true" title="4D Grab & Throw (1)">✋<span>Grab</span></button>
+      <button type="button" class="tool-btn" data-mode="slingshot" aria-pressed="false" title="4D Slingshot Aim & Launch (2)">🏹<span>Sling</span></button>
+      <button type="button" class="tool-btn" data-mode="wave" aria-pressed="false" title="4D Hypersphere Shockwave (3)">〰️<span>Wave</span></button>
+      <button type="button" class="tool-btn" data-mode="vortex" aria-pressed="false" title="4D Hyper-Vortex Tornado (4)">🌀<span>Vortex</span></button>
+      <button type="button" class="tool-btn" data-mode="blaster" aria-pressed="false" title="4D Rapid Blaster (5)">🔫<span>Blaster</span></button>
+      <button type="button" class="tool-btn" data-mode="puff" aria-pressed="false" title="Puff & Pop (6)">🎈<span>Puff</span></button>
+      <button type="button" class="tool-btn" data-mode="cryo" aria-pressed="false" title="4D Cryo Freeze (7)">❄️<span>Cryo</span></button>
+      <button type="button" class="tool-btn" data-mode="yams" aria-pressed="false" title="Steady 4D Yams Ray (8)">🍠<span>Yams</span></button>
+      <button type="button" class="tool-btn" data-mode="blackhole" aria-pressed="false" title="4D Singularity Black Hole (9)">🕳️<span>4D Hole</span></button>
+      <button type="button" class="tool-btn" data-mode="portal" aria-pressed="false" title="4D Wormhole Portals — warp bears between W-slices! Alt+click clears (P)">🌀<span>4D Portal</span></button>
+      <button type="button" class="tool-btn" data-mode="wzap" aria-pressed="false" title="Pull all bears into your W-Slice! (0)">⚡<span>W-Zap</span></button>
+    </nav>
+
+    <p class="hint-4d" id="hint-4d">
+      <strong>1 · 4D Grab:</strong> Drag any bear to toss it! Use <kbd>Q</kbd>/<kbd>E</kbd> or <strong>W-/W+</strong> to phase-shift W-Slices, <strong>Right-drag</strong> to orbit 3D.
+    </p>
+  </main>
+</body>
+</html>
